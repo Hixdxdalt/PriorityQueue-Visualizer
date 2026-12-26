@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PriorityQueue Visualizer</title>
+<style>
+  /* Change these colors to restyle the whole page */
+  :root { --bg:#14213d; --panel:#1d2d50; --text:#f1f5f9; --node:#8ecae6; --hot:#ffb703; --edge:#64748b; }
+  body   { margin:0; padding:24px; background:var(--bg); color:var(--text); font-family:system-ui, sans-serif; }
+  main   { max-width:1000px; margin:auto; }
+  h1     { font-size:1.6rem; }
+  button { padding:10px 18px; margin-right:8px; border:0; border-radius:6px; background:var(--node); color:var(--bg); font-weight:600; cursor:pointer; }
+  button:disabled { opacity:.4; cursor:default; }
+  #out   { min-height:1.5em; }
+  svg    { display:block; width:100%; background:var(--panel); border-radius:10px; }
+  line   { stroke:var(--edge); stroke-width:2; }
+  circle { fill:var(--node); }
+  .hot circle { fill:var(--hot); }                    /* nodes that just changed */
+  text   { fill:var(--bg); font-weight:700; text-anchor:middle; dominant-baseline:central; }
+  #array { display:flex; flex-wrap:wrap; gap:4px; margin-top:12px; }
+  .cell  { min-width:36px; padding:6px; text-align:center; background:var(--panel); border-radius:4px; }
+  .cell.hot { background:var(--hot); color:var(--bg); }
+  .node  { transition:transform var(--move,1s) ease-in-out; }  /* makes nodes slide */
+  select, input { vertical-align:middle; margin-right:8px; }
+  .bar   { margin-bottom:10px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>PriorityQueue visualizer</h1>
+  <div class="bar">
+    <button id="add">Add random</button>
+    <button id="poll">Poll</button>
+    <select id="mode"><option value="min">Min heap</option><option value="max">Max heap</option></select>
+  </div>
+  <div class="bar">
+    <button id="back">Step back</button>
+    <button id="play">Play</button>
+    <button id="next">Step forward</button>
+    <label>Speed <input id="speed" type="range" min="1" max="5" value="2"></label>
+  </div>
+  <p id="out">Add a number to start.</p>
+  <svg id="tree" viewBox="0 0 1000 380"><g id="edges"></g><g id="nodes"></g></svg>
+  <div id="array"></div>
+</main>
+
+<script>
+  const MAX = 31;                                     // 5 levels fit without overlapping
+  const $ = id => document.getElementById(id);
+  const heap = [];                                    // items are {id, v}; id lets a node slide
+  let nextId = 0, isMax = false;
+  let frames = [], current = 0, timer = null;         // playback state
+
+  // true if a belongs above b
+  const above = (a, b) => isMax ? a.v > b.v : a.v < b.v;
+
+  // Save a picture of the heap, which nodes to highlight, and a caption
+  function record(note, ...hot) {
+    frames.push({ items: [...heap], hot: hot.map(x => x.id), note });
+  }
+
+  function swap(i, j) {
+    const a = heap[i], b = heap[j];
+    record(`${a.v} and ${b.v} are out of order`, a, b);
+    [heap[i], heap[j]] = [b, a];
+    record(`Swapped ${a.v} and ${b.v}`, a, b);
+  }
+
+  function siftUp(i) {
+    while (i > 0) {
+      const p = (i - 1) >> 1;                         // parent index
+      if (!above(heap[i], heap[p])) break;
+      swap(i, p);
+      i = p;
+    }
+  }
+
+  function siftDown(i) {
+    while (2 * i + 1 < heap.length) {
+      let c = 2 * i + 1;                              // left child
+      if (c + 1 < heap.length && above(heap[c + 1], heap[c])) c++;
+      if (!above(heap[c], heap[i])) break;
+      swap(i, c);
+      i = c;
+    }
+  }
+
+  function insert(value) {
+    const item = { id: nextId++, v: value };
+    heap.push(item);
+    record(`Add ${value} at the end`, item);
+    siftUp(heap.length - 1);
+    record(`Done: ${value} is in place`);
+  }
+
+  function poll() {
+    const top = heap[0];
+    record(`Remove the root, ${top.v}`, top);
+    const last = heap.pop();
+    if (heap.length > 0) {
+      heap[0] = last;
+      record(`Move the last item, ${last.v}, to the root`, last);
+      siftDown(0);
+    }
+    record(`Done: polled ${top.v}`);
+  }
+
+  // Bottom-up heap construction, used when switching min/max
+  function heapify() {
+    record(`Rebuild as a ${isMax ? "max" : "min"} heap`);
+    for (let i = (heap.length >> 1) - 1; i >= 0; i--) siftDown(i);
+    record("Done: heap rebuilt");
+  }
+
+  // Screen position of node i
+  function position(i) {
+    const depth = Math.floor(Math.log2(i + 1));
+    const slot = i + 1 - 2 ** depth;
+    return { x: (slot + 0.5) * 1000 / 2 ** depth, y: 40 + depth * 75 };
+  }
+
+  const nodeById = new Map();                         // reuse elements so CSS can animate them
+
+  function draw() {
+    const { items, hot, note } = frames[current];
+    const ids = new Set(items.map(x => x.id));
+    for (const [id, g] of nodeById) if (!ids.has(id)) { g.remove(); nodeById.delete(id); }
+
+    let edges = "", cells = "";
+    items.forEach((item, i) => {
+      const { x, y } = position(i);
+      let g = nodeById.get(item.id);
+      if (!g) {
+        g = document.createElementNS("http://www.w3.org/2000/svg", "g");
+        g.innerHTML = `<circle r="22"/><text>${item.v}</text>`;
+        $("nodes").append(g);
+        nodeById.set(item.id, g);
+      }
+      const cls = hot.includes(item.id) ? "hot" : "";
+      g.setAttribute("class", `node ${cls}`);
+      g.style.transform = `translate(${x}px, ${y}px)`;
+      if (i > 0) {
+        const p = position((i - 1) >> 1);
+        edges += `<line x1="${p.x}" y1="${p.y}" x2="${x}" y2="${y}"/>`;
+      }
+      cells += `<div class="cell ${cls}">${item.v}</div>`;
+    });
+    $("edges").innerHTML = edges;
+    $("array").innerHTML = cells;
+    $("out").textContent = `Step ${current + 1}/${frames.length}: ${note}`;
+    updateButtons();
+  }
+
+  function updateButtons() {
+    $("back").disabled = current <= 0;
+    $("next").disabled = current >= frames.length - 1;
+    $("play").disabled = frames.length === 0;
+    $("play").textContent = timer ? "Pause" : "Play";
+    $("add").disabled = heap.length >= MAX;
+    $("poll").disabled = heap.length === 0;
+  }
+
+  const delay = () => 3000 - $("speed").value * 500;  // 2500 ms (slow) to 500 ms (fast)
+
+  function pause() {
+    clearTimeout(timer);
+    timer = null;
+    updateButtons();
+  }
+
+  function play() {
+    clearTimeout(timer);
+    if (current >= frames.length - 1) return pause();
+    timer = setTimeout(() => { current++; draw(); play(); }, delay());
+    updateButtons();
+  }
+
+  // Run an operation, then play its frames from the start
+  function run(operation) {
+    pause();
+    frames = [];
+    current = 0;
+    operation();
+    draw();
+    play();
+  }
+
+  function setSpeed() {
+    document.documentElement.style.setProperty("--move", `${delay() * 0.7}ms`);
+  }
+
+  $("add").onclick = () => run(() => insert(Math.floor(Math.random() * 100)));
+  $("poll").onclick = () => run(poll);
+  $("mode").onchange = e => { isMax = e.target.value === "max"; run(heapify); };
+  $("back").onclick = () => { pause(); current--; draw(); };
+  $("next").onclick = () => { pause(); current++; draw(); };
+  $("play").onclick = () => {
+    if (timer) return pause();
+    if (current >= frames.length - 1) { current = 0; draw(); }   // replay
+    play();
+  };
+  $("speed").oninput = setSpeed;
+  setSpeed();
+  updateButtons();
+</script>
+</body>
+</html>
