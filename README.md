@@ -1,6 +1,6 @@
 # PriorityQueue Visualizer
 
-**[Live demo](https://YOUR-USERNAME.github.io/YOUR-REPO/)**
+**[Live demo](https://hixdxdalt.github.io/PriorityQueue-Visualizer/)**
 
 An interactive visualization of a binary heap, the structure behind a priority queue, shown as both a tree and an array. Built with plain JavaScript, SVG and CSS, with no libraries.
 
