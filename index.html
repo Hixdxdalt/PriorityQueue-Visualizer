@@ -31,6 +31,8 @@
   <h1>PriorityQueue visualizer</h1>
   <div class="bar">
     <button id="add">Add random</button>
+    <input id="value" type="number" min = "0" max = "99" placeholder="0 – 99">
+    <button id="addValue">Add number</button>
     <button id="poll">Poll</button>
     <select id="mode"><option value="min">Min heap</option><option value="max">Max heap</option></select>
   </div>
@@ -190,7 +192,22 @@
     document.documentElement.style.setProperty("--move", `${delay() * 0.7}ms`);
   }
 
+  function addTyped() {
+    const text = $("value").value;
+    const value = Number(text);
+    if (text === "" || !Number.isInteger(value) || value < 0 || value > 99){
+      $("out").textContent = "Type a whole number from 0 to 99.";
+      return;
+    }
+
+    if (heap.length >= MAX) {return;}
+    run(() => insert(value));
+    $("value").value = "";
+  }
+
   $("add").onclick = () => run(() => insert(Math.floor(Math.random() * 100)));
+  $("addValue").onclick = addTyped;
+  $("value").onkeydown = e => { if (e.key === "Enter") addTyped(); };
   $("poll").onclick = () => run(poll);
   $("mode").onchange = e => { isMax = e.target.value === "max"; run(heapify); };
   $("back").onclick = () => { pause(); current--; draw(); };
